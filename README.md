@@ -2,6 +2,10 @@ PHP Face
 
 PHP Face (js and css and php that can use text input and says welcome by default if nothing inout yet
 
+https://github.com/jamieduk/Face-AI/
+
+<img width="1071" height="848" alt="Screenshot From 2026-12-02 05-53-38" src="https://github.com/user-attachments/assets/53fc8717-e1b4-4972-bcdf-7ab2ec4eafc9" />
+
 Project Location /home/jay/Documents/Scripts/AI/Opencode/Projects/WEB-APPS/face/
 
 js, css php, animated natual face that moves / animates with voice (test with tts form input under the face to text it out (make it human looking face that looks like it speaking and mouth moving realistically cssand js and php that i can test with a tts engine piper (i have already got the server set up and running here
