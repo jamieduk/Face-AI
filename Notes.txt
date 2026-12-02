@@ -1,0 +1,74 @@
+
+
+
+https://jnetai.com/apps/face/
+
+
+Voice: Piper executable not found at /home/jay/Documents/Apps/ai-voice-chat/piper-venv/bin/piper
+
+the actual location for this is /var/www/html/apps/nexus-ai/piper-venv/ live location https://jnetai.com/apps/nexus-ai/piper-venv/
+
+Built and running at http://127.0.0.1:8090 (server left running; restart with ./start.sh).
+What's there:
+- index.php + assets/style.css + assets/face.js — animated SVG face with audio-driven lip-sync (Web Audio analyser), blinking, gaze tracking, idle head motion, teeth/tongue, glow.
+- api/tts.php — local Piper → WAV (voice/speed/volume, safe path handling).
+- api/stt.php — mic → whisper-server /inference (falls back to whisper-cli).
+- api/chat.php — optional OpenCode replies with x-opencode-session, personality.txt context.
+- api/voices.php — lists all your Piper voices.
+- .env, personality.txt, start.sh, updated README.md.
+Settings (big gear icon): voice, speech rate, volume, sentence pause, reply delay, mouth sensitivity/smoothing, blink rate, idle motion, Use local Whisper (off by default), editable whisper endpoint, Use OpenCode replies (off by default), auto-send transcription, test voice, reset. Saved to localStorage; welcome speaks on load.
+Verified: PHP/JS lint clean, TTS (WAV), STT (WAV + WebM) and OpenCode chat all return 200; screenshots confirmed idle, speaking and settings layouts.
+
+
+
+Fixed. The live .env had PIPER_PATH pointing at the venv directory instead of the executable.
+- Changed to /var/www/html/apps/nexus-ai/piper-venv/bin/piper
+- Updated /var/www/html/apps/face/env.example too
+- Verified live TTS: https://jnetai.com/apps/face/api/tts.php returns HTTP 200 with valid WAV audio
+
+
+
+Implemented and deployed to https://jnetai.com/apps/face/.
+Added
+- Code blocks with language label + copy button; Replay button on every face message and above the composer (replays without spending tokens).
+- Chat / Agent mode switch, plus Agent tools panel: profile, notes, tasks, eBay wishlist, memory, export data.
+- One-click eBay searches with Buy It Now, cheapest-first and -broken -faulty style filters; eBay cards render inside replies.
+- Free tools: DuckDuckGo/Wikipedia search, page scraping, calculator, date/time, eBay link builder, plus model tool directives.
+- RAG knowledge base: upload txt/md/csv/json/html/pdf/docx in Assistant Tools, embedded with local Ollama (nomic-embed-text) and searched when RAG is toggled on.
+- Answer cache with TTL and UI toggle; cached replies show a cache badge.
+- History in Settings: open/continue conversations, delete, share, clear all, new conversation, and search through past conversations. Share buttons copy a public read-only link.
+- Leave/refresh guard: styled modal with Stay / Refresh / Leave, plus a native prompt for closing or reloading.
+- External links and shared links open in a new tab.
+Security fix
+- Live .env was web-accessible, so the live config now lives in PHP-protected env.php; .env returns 403 and env.php executes without exposing contents.
+- Removed the publicly accessible Backup/ folder and scrubbed the API key from env.example.
+- Per-user Agent data is stored under data/users/<username>/ in protected .php files with per-user sessions.
+Useful commands
+/help, /ebay ps5 console -broken -faulty, /wish ..., /note ..., /task ..., /remember ..., /agent, /chat, /clear.
+Local source still uses .env; live configuration is now in /var/www/html/apps/face/env.php.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
