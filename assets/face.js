@@ -26,6 +26,141 @@
         useCache: true,
     };
 
+    const PY_EXAMPLES = {
+        greeting: `print("Hello from the Python sandbox!")
+print("Charts, animations and games all run locally without a Node server.")`,
+
+        chart: `from face_sandbox import bar_chart
+
+sales = [12, 19, 7, 24, 15, 9]
+bar_chart(
+    sales,
+    labels=["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
+    title="Sales this week",
+    filename="chart.svg",
+)
+print("Saved chart.svg")`,
+
+        line: `import math
+from face_sandbox import line_chart
+
+x = [i / 10 for i in range(0, 63)]
+wave = [math.sin(v) for v in x]
+trend = [v * 0.35 for v in x]
+line_chart([wave, trend], title="Sine wave", filename="line.svg")
+print("Saved line.svg")`,
+
+        animation: `from face_sandbox import write_html
+
+page = """<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; height: 100%; background: #0b1220; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+const c = document.getElementById('c');
+const ctx = c.getContext('2d');
+const balls = [];
+function resize() { c.width = innerWidth; c.height = innerHeight; }
+addEventListener('resize', resize); resize();
+for (let i = 0; i < 26; i++) {
+  balls.push({
+    x: Math.random() * c.width, y: Math.random() * c.height,
+    vx: (Math.random() - .5) * 4, vy: (Math.random() - .5) * 4,
+    r: 6 + Math.random() * 18, hue: Math.random() * 360
+  });
+}
+function frame() {
+  ctx.fillStyle = 'rgba(11,18,32,.22)';
+  ctx.fillRect(0, 0, c.width, c.height);
+  for (const b of balls) {
+    b.x += b.vx; b.y += b.vy;
+    if (b.x < b.r || b.x > c.width - b.r) b.vx *= -1;
+    if (b.y < b.r || b.y > c.height - b.r) b.vy *= -1;
+    ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+    ctx.fillStyle = 'hsl(' + b.hue + ',85%,60%)'; ctx.fill();
+  }
+  requestAnimationFrame(frame);
+}
+frame();
+</script>
+</body>
+</html>"""
+
+write_html("animation.html", page)
+print("Saved animation.html")`,
+
+        game: `from face_sandbox import write_html
+
+page = """<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; height: 100%; background: #08101d; color: #eaf1ff; font-family: system-ui; overflow: hidden; }
+  canvas { display: block; }
+  .hud { position: fixed; top: 14px; left: 18px; font-size: 18px; font-weight: 700; }
+  .hint { position: fixed; bottom: 14px; left: 18px; color: #8fa2c4; font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="hud">Score: <span id="s">0</span> · Time: <span id="t">20</span></div>
+<div class="hint">Click the glowing target. Get as many as you can in 20 seconds.</div>
+<canvas id="c"></canvas>
+<script>
+const c = document.getElementById('c');
+const ctx = c.getContext('2d');
+const s = document.getElementById('s');
+const t = document.getElementById('t');
+let score = 0, left = 20, started = performance.now();
+const target = { x: 100, y: 100, r: 34 };
+function size() { c.width = innerWidth; c.height = innerHeight; }
+addEventListener('resize', size); size();
+function place() {
+  target.r = 26 + Math.random() * 22;
+  target.x = target.r + Math.random() * (c.width - 2 * target.r);
+  target.y = target.r + 40 + Math.random() * (c.height - 2 * target.r - 40);
+}
+place();
+c.addEventListener('pointerdown', (e) => {
+  const dx = e.clientX - target.x, dy = e.clientY - target.y;
+  if (dx * dx + dy * dy <= target.r * target.r) {
+    score++; s.textContent = score; place();
+  }
+});
+function loop() {
+  const now = performance.now();
+  left = Math.max(0, 20 - (now - started) / 1000);
+  t.textContent = left.toFixed(1);
+  ctx.clearRect(0, 0, c.width, c.height);
+  ctx.beginPath(); ctx.arc(target.x, target.y, target.r + 10, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(46,195,173,.18)'; ctx.fill();
+  ctx.beginPath(); ctx.arc(target.x, target.y, target.r, 0, Math.PI * 2);
+  ctx.fillStyle = '#2ec3ad'; ctx.fill();
+  if (left <= 0) {
+    ctx.fillStyle = 'rgba(4,8,14,.72)'; ctx.fillRect(0, 0, c.width, c.height);
+    ctx.fillStyle = '#eaf1ff'; ctx.textAlign = 'center';
+    ctx.font = '700 40px system-ui';
+    ctx.fillText('Score: ' + score, c.width / 2, c.height / 2);
+    return;
+  }
+  requestAnimationFrame(loop);
+}
+loop();
+</script>
+</body>
+</html>"""
+
+write_html("game.html", page)
+print("Saved game.html")`,
+    };
+
     let bootCsrf = boot.csrf || '';
     let currentUsername = boot.username || '';
     let history = [];
@@ -37,6 +172,8 @@
     let ragDocs = [];
     let pendingLeaveAction = null;
     let allowUnload = false;
+    let pyRunning = false;
+    let pyLastRun = null;
 
     const $ = (id) => document.getElementById(id);
 
@@ -86,6 +223,20 @@
         modeChat: $('modeChat'),
         modeAgent: $('modeAgent'),
         modeTest: $('modeTest'),
+        newConvoBtn: $('newConvoBtn'),
+        pythonBtn: $('pythonBtn'),
+        pythonPanel: $('pythonPanel'),
+        pythonBackdrop: $('pythonBackdrop'),
+        closePython: $('closePython'),
+        pyPrompt: $('pyPrompt'),
+        pyGenerate: $('pyGenerate'),
+        pyCode: $('pyCode'),
+        pyRun: $('pyRun'),
+        pyClear: $('pyClear'),
+        pyStatus: $('pyStatus'),
+        pyOutput: $('pyOutput'),
+        pyFiles: $('pyFiles'),
+        pyPreview: $('pyPreview'),
         toolsBtn: $('toolsBtn'),
         replayBtn: $('replayBtn'),
         quickBar: $('quickBar'),
@@ -1288,6 +1439,7 @@
 
     function openSettings() {
         closeAgent();
+        closePython();
         refreshHistory();
         els.settings.classList.add('open');
         els.settings.setAttribute('aria-hidden', 'false');
@@ -1723,6 +1875,7 @@
 
     function openAgent() {
         closeSettings();
+        closePython();
         if (!els.agentPanel) return;
         els.agentPanel.classList.add('open');
         els.agentPanel.setAttribute('aria-hidden', 'false');
@@ -1740,6 +1893,287 @@
         if (els.agentBackdrop) {
             els.agentBackdrop.classList.remove('show');
             window.setTimeout(() => { if (!els.agentPanel.classList.contains('open')) els.agentBackdrop.hidden = true; }, 320);
+        }
+    }
+
+    /* ---------------- Python sandbox ---------------- */
+
+    function openPython() {
+        closeSettings();
+        closeAgent();
+        if (!els.pythonPanel) return;
+        if (els.pyCode && !els.pyCode.value.trim()) {
+            els.pyCode.value = PY_EXAMPLES.chart;
+        }
+        els.pythonPanel.classList.add('open');
+        els.pythonPanel.setAttribute('aria-hidden', 'false');
+        if (els.pythonBackdrop) {
+            els.pythonBackdrop.hidden = false;
+            requestAnimationFrame(() => els.pythonBackdrop.classList.add('show'));
+        }
+        loadSandboxInfo();
+        window.setTimeout(() => { if (els.pyCode) els.pyCode.focus(); }, 220);
+    }
+
+    function closePython() {
+        if (!els.pythonPanel) return;
+        els.pythonPanel.classList.remove('open');
+        els.pythonPanel.setAttribute('aria-hidden', 'true');
+        if (els.pythonBackdrop) {
+            els.pythonBackdrop.classList.remove('show');
+            window.setTimeout(() => { if (!els.pythonPanel.classList.contains('open')) els.pythonBackdrop.hidden = true; }, 320);
+        }
+    }
+
+    async function loadSandboxInfo() {
+        try {
+            const res = await fetch('api/sandbox.php?action=info');
+            const data = await res.json();
+            if (!els.pyStatus) return;
+            if (data.ok && data.sandboxed) {
+                els.pyStatus.textContent = 'Bubblewrap sandbox · ' + data.python + ' · ' + data.timeout + 's limit · no network';
+            } else {
+                els.pyStatus.textContent = 'Sandbox unavailable: bubblewrap (bwrap) is not installed on the server.';
+            }
+        } catch {
+            /* keep the default hint */
+        }
+    }
+
+    function formatBytes(bytes) {
+        const size = Number(bytes) || 0;
+        if (size < 1024) return size + ' B';
+        if (size < 1024 * 1024) return (size / 1024).toFixed(1) + ' KB';
+        return (size / (1024 * 1024)).toFixed(1) + ' MB';
+    }
+
+    function clearSandboxOutput() {
+        pyLastRun = null;
+        if (els.pyOutput) {
+            els.pyOutput.textContent = '';
+            els.pyOutput.className = 'py-output';
+        }
+        if (els.pyFiles) els.pyFiles.textContent = '';
+        if (els.pyPreview) {
+            els.pyPreview.textContent = '';
+            const hint = document.createElement('span');
+            hint.className = 'fine-print';
+            hint.textContent = 'Run some code that writes an HTML, SVG, PNG or GIF file to preview it here.';
+            els.pyPreview.appendChild(hint);
+        }
+    }
+
+    function setPythonExample(name) {
+        const code = PY_EXAMPLES[name];
+        if (!code || !els.pyCode) return;
+        els.pyCode.value = code;
+        clearSandboxOutput();
+        if (els.pyStatus) els.pyStatus.textContent = 'Example loaded. Run it to preview the result.';
+        els.pyCode.focus();
+    }
+
+    function previewSandboxFile(file) {
+        if (!els.pyPreview) return;
+        els.pyPreview.textContent = '';
+        if (!file) {
+            const hint = document.createElement('span');
+            hint.className = 'fine-print';
+            hint.textContent = 'No previewable file was created.';
+            els.pyPreview.appendChild(hint);
+            return;
+        }
+        const type = file.type || '';
+        if (type.indexOf('html') !== -1) {
+            const frame = document.createElement('iframe');
+            frame.src = file.url;
+            frame.title = file.name;
+            frame.setAttribute('sandbox', 'allow-scripts allow-forms allow-modals allow-pointer-lock allow-popups');
+            frame.setAttribute('referrerpolicy', 'no-referrer');
+            els.pyPreview.appendChild(frame);
+            return;
+        }
+        if (type.indexOf('image/') === 0) {
+            const img = document.createElement('img');
+            img.src = file.url;
+            img.alt = file.name;
+            els.pyPreview.appendChild(img);
+            return;
+        }
+        if (type.indexOf('video/') === 0) {
+            const video = document.createElement('video');
+            video.src = file.url;
+            video.controls = true;
+            video.autoplay = true;
+            video.muted = true;
+            video.playsInline = true;
+            els.pyPreview.appendChild(video);
+            return;
+        }
+        if (type.indexOf('text/') === 0 || type.indexOf('json') !== -1) {
+            const pre = document.createElement('pre');
+            pre.className = 'py-output';
+            pre.textContent = 'Loading…';
+            els.pyPreview.appendChild(pre);
+            fetch(file.url)
+                .then((res) => res.text())
+                .then((text) => { pre.textContent = text.slice(0, 20000); })
+                .catch(() => { pre.textContent = 'Could not load ' + file.name; });
+            return;
+        }
+        const link = document.createElement('a');
+        link.className = 'py-file-link';
+        link.href = file.url;
+        link.target = '_blank';
+        link.rel = 'noopener';
+        link.textContent = 'Open ' + file.name;
+        els.pyPreview.appendChild(link);
+    }
+
+    function renderSandboxResult(data) {
+        pyLastRun = data;
+        const files = Array.isArray(data.files) ? data.files : [];
+        let output = data.stdout || '';
+        if (data.stderr) output += (output ? '\n' : '') + data.stderr;
+        if (!output.trim()) output = '(no console output)';
+        if (data.timedOut) output += '\n\nStopped: the sandbox hit its time limit.';
+        if (data.truncated) output += '\n\n(output was truncated)';
+
+        if (els.pyOutput) {
+            els.pyOutput.textContent = output;
+            els.pyOutput.className = 'py-output' + ((data.exitCode !== 0 || data.timedOut) ? ' error' : '');
+        }
+        if (els.pyStatus) {
+            const count = files.length;
+            const state = data.exitCode === 0 && !data.timedOut ? 'Finished' : 'Stopped';
+            els.pyStatus.textContent = state + ' in ' + (data.durationMs || 0) + ' ms · exit ' + data.exitCode
+                + ' · ' + count + (count === 1 ? ' file' : ' files');
+        }
+
+        if (els.pyFiles) {
+            els.pyFiles.textContent = '';
+            for (const file of files) {
+                const row = document.createElement('div');
+                row.className = 'list-item';
+                const wrap = document.createElement('div');
+                wrap.className = 'list-text';
+                const link = document.createElement('a');
+                link.className = 'py-file-link';
+                link.href = file.url;
+                link.target = '_blank';
+                link.rel = 'noopener';
+                link.textContent = file.name + ' · ' + formatBytes(file.size);
+                wrap.appendChild(link);
+                row.appendChild(wrap);
+                const actions = document.createElement('div');
+                actions.className = 'list-actions';
+                actions.appendChild(miniButton('Preview', 'Show this file in the preview panel', () => previewSandboxFile(file)));
+                row.appendChild(actions);
+                els.pyFiles.appendChild(row);
+            }
+        }
+
+        const preferred = files.find((file) => (file.type || '').indexOf('html') !== -1)
+            || files.find((file) => (file.type || '').indexOf('image/') === 0)
+            || files.find((file) => (file.type || '').indexOf('video/') === 0)
+            || files[0];
+        previewSandboxFile(preferred);
+    }
+
+    async function runPython() {
+        if (pyRunning || !els.pyCode) return;
+        const code = els.pyCode.value.trim();
+        if (!code) {
+            els.pyCode.focus();
+            return;
+        }
+        pyRunning = true;
+        if (els.pyRun) els.pyRun.disabled = true;
+        if (els.pyStatus) els.pyStatus.textContent = 'Running in the sandbox…';
+        if (els.pyOutput) {
+            els.pyOutput.className = 'py-output';
+            els.pyOutput.textContent = 'Running…';
+        }
+        if (els.pyFiles) els.pyFiles.textContent = '';
+        if (els.pyPreview) {
+            els.pyPreview.textContent = '';
+            const hint = document.createElement('span');
+            hint.className = 'fine-print';
+            hint.textContent = 'Running…';
+            els.pyPreview.appendChild(hint);
+        }
+        try {
+            const res = await fetch('api/sandbox.php?action=run', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-Face-CSRF': bootCsrf },
+                body: JSON.stringify({ code }),
+            });
+            let data = {};
+            try { data = await res.json(); } catch { /* ignore */ }
+            if (!res.ok || data.error) {
+                throw new Error(data.error || 'The sandbox run failed.');
+            }
+            renderSandboxResult(data);
+        } catch (err) {
+            pyLastRun = null;
+            if (els.pyOutput) {
+                els.pyOutput.className = 'py-output error';
+                els.pyOutput.textContent = err.message;
+            }
+            if (els.pyStatus) els.pyStatus.textContent = 'Sandbox error.';
+        } finally {
+            pyRunning = false;
+            if (els.pyRun) els.pyRun.disabled = false;
+        }
+    }
+
+    async function generatePython() {
+        if (!els.pyPrompt || !els.pyCode) return;
+        const prompt = els.pyPrompt.value.trim();
+        if (!prompt) {
+            els.pyPrompt.focus();
+            return;
+        }
+        if (!boot.opencodeAvailable) {
+            if (els.pyStatus) els.pyStatus.textContent = 'Add OPENCODE_API_KEY to .env to generate code with AI.';
+            return;
+        }
+        const button = els.pyGenerate;
+        if (button) button.disabled = true;
+        if (els.pyStatus) els.pyStatus.textContent = 'Asking OpenCode to draft the code…';
+        const system = 'You write Python for a browser sandbox. Return ONLY one fenced python code block and no explanation. '
+            + 'The code runs in a temporary directory with no network access. Use only the Python standard library plus these helpers: '
+            + 'from face_sandbox import bar_chart, line_chart, pie_chart, scatter_chart, write_html, write_text, write_json. '
+            + 'For charts, call those helpers with filename="chart.svg". '
+            + 'For games or animations, write a complete self-contained HTML file with write_html("game.html", page) or write_html("animation.html", page), using inline CSS and JavaScript only (no external CDNs). '
+            + 'Always write at least one output file and print a short confirmation.';
+        try {
+            const res = await fetch('api/chat.php', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-Face-CSRF': bootCsrf },
+                body: JSON.stringify({
+                    messages: [{ role: 'user', content: 'Write Python sandbox code for: ' + prompt }],
+                    mode: 'chat',
+                    web: false,
+                    rag: false,
+                    cache: false,
+                    system,
+                }),
+            });
+            let data = {};
+            try { data = await res.json(); } catch { /* ignore */ }
+            if (!res.ok || !data.text) {
+                throw new Error(data.error || 'OpenCode did not return any code.');
+            }
+            const text = String(data.text);
+            const match = text.match(/```(?:python|py)?\s*\n([\s\S]*?)```/i);
+            const code = (match ? match[1] : text).trim();
+            els.pyCode.value = code;
+            clearSandboxOutput();
+            if (els.pyStatus) els.pyStatus.textContent = 'Code drafted. Review it, then click Run code.';
+        } catch (err) {
+            if (els.pyStatus) els.pyStatus.textContent = 'Generate failed: ' + err.message;
+        } finally {
+            if (button) button.disabled = false;
         }
     }
 
@@ -1917,6 +2351,8 @@
             if (els.replayBtn) els.replayBtn.disabled = true;
             renderHistoryList(data.conversations || []);
             closeSettings();
+            closePython();
+            setCaption('');
             setStatus('idle');
         } catch (err) {
             addLog('face', 'History: ' + err.message, true);
@@ -2239,6 +2675,7 @@
             if (event.key === 'Escape') {
                 closeSettings();
                 closeAgent();
+                closePython();
             }
         });
 
@@ -2273,9 +2710,47 @@
         if (els.modeChat) els.modeChat.addEventListener('click', () => setMode('chat'));
         if (els.modeAgent) els.modeAgent.addEventListener('click', () => setMode('agent'));
         if (els.modeTest) els.modeTest.addEventListener('click', () => setMode('test'));
+        if (els.newConvoBtn) els.newConvoBtn.addEventListener('click', () => newConversation());
         if (els.toolsBtn) els.toolsBtn.addEventListener('click', openAgent);
         if (els.closeAgent) els.closeAgent.addEventListener('click', closeAgent);
         if (els.agentBackdrop) els.agentBackdrop.addEventListener('click', closeAgent);
+
+        // python sandbox
+        if (els.pythonBtn) els.pythonBtn.addEventListener('click', openPython);
+        if (els.closePython) els.closePython.addEventListener('click', closePython);
+        if (els.pythonBackdrop) els.pythonBackdrop.addEventListener('click', closePython);
+        if (els.pyRun) els.pyRun.addEventListener('click', runPython);
+        if (els.pyClear) els.pyClear.addEventListener('click', clearSandboxOutput);
+        if (els.pyGenerate) els.pyGenerate.addEventListener('click', generatePython);
+        if (els.pyPrompt) {
+            els.pyPrompt.addEventListener('keydown', (event) => {
+                if (event.key === 'Enter') {
+                    event.preventDefault();
+                    generatePython();
+                }
+            });
+        }
+        if (els.pyCode) {
+            els.pyCode.addEventListener('keydown', (event) => {
+                if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+                    event.preventDefault();
+                    runPython();
+                } else if (event.key === 'Tab') {
+                    event.preventDefault();
+                    const start = els.pyCode.selectionStart;
+                    const end = els.pyCode.selectionEnd;
+                    els.pyCode.value = els.pyCode.value.slice(0, start) + '    ' + els.pyCode.value.slice(end);
+                    els.pyCode.selectionStart = els.pyCode.selectionEnd = start + 4;
+                }
+            });
+        }
+        if (els.pythonPanel) {
+            els.pythonPanel.addEventListener('click', (event) => {
+                const button = event.target.closest('[data-example]');
+                if (!button) return;
+                setPythonExample(button.dataset.example);
+            });
+        }
         if (els.replayBtn) els.replayBtn.addEventListener('click', () => { if (lastAssistantText) speak(lastAssistantText); });
         if (els.saveProfile) els.saveProfile.addEventListener('click', saveProfile);
         if (els.switchUser) els.switchUser.addEventListener('click', switchUser);
@@ -2299,7 +2774,9 @@
                 const button = event.target.closest('[data-quick]');
                 if (!button) return;
                 const action = button.dataset.quick;
-                if (action === 'ebay') promptEbay();
+                if (action === 'new') newConversation();
+                else if (action === 'python') openPython();
+                else if (action === 'ebay') promptEbay();
                 else if (action === 'replay') { if (lastAssistantText) speak(lastAssistantText); }
                 else if (action === 'note') promptForAgentItem('notes', 'New note');
                 else if (action === 'task') promptForAgentItem('tasks', 'New task');

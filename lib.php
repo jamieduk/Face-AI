@@ -1742,3 +1742,491 @@ function face_needs_web(string $text): bool
 {
     return (bool) preg_match('/\b(search|look\s+up|google|find\s+online|latest|news|today|current|price\s+of|weather|score|release\s+date|who\s+is|what\s+is)\b/i', $text);
 }
+
+/* ---------------- Python sandbox ---------------- */
+
+function face_sandbox_cfg_int(string $key, int $default, int $min, int $max): int
+{
+    $value=(int) cfg($key, (string) $default);
+    return max($min, min($max, $value));
+}
+
+function face_sandbox_root(): string
+{
+    $root=face_data_root() . '/sandbox';
+    if (!is_dir($root)) {
+        @mkdir($root, 0775, true);
+        @chmod($root, 0775);
+    }
+    $guard=$root . '/index.php';
+    if (!is_file($guard)) {
+        @file_put_contents($guard, "<?php http_response_code(403); exit;\n");
+    }
+    return $root;
+}
+
+function face_sandbox_user_dir(string $username): string
+{
+    if (!face_valid_username($username)) {
+        $username='guest';
+    }
+    $root=face_sandbox_root();
+    $dir=$root . '/' . $username;
+    if (!is_dir($dir)) {
+        @mkdir($dir, 0775, true);
+        @chmod($dir, 0775);
+    }
+    $guard=$dir . '/index.php';
+    if (!is_file($guard)) {
+        @file_put_contents($guard, "<?php http_response_code(403); exit;\n");
+    }
+    return $dir;
+}
+
+function face_sandbox_remove_dir(string $dir): void
+{
+    if (!is_dir($dir)) {
+        return;
+    }
+    $items=@scandir($dir);
+    if (!is_array($items)) {
+        return;
+    }
+    foreach ($items as $item) {
+        if ($item === '.' || $item === '..') {
+            continue;
+        }
+        $path=$dir . '/' . $item;
+        if (is_dir($path) && !is_link($path)) {
+            face_sandbox_remove_dir($path);
+        } else {
+            @unlink($path);
+        }
+    }
+    @rmdir($dir);
+}
+
+function face_sandbox_cleanup(string $userDir, string $keepRun=''): void
+{
+    $items=@scandir($userDir);
+    if (!is_array($items)) {
+        return;
+    }
+    $runs=[];
+    foreach ($items as $item) {
+        if (!preg_match('/^[a-f0-9]{16}$/', $item)) {
+            continue;
+        }
+        $path=$userDir . '/' . $item;
+        if (!is_dir($path)) {
+            continue;
+        }
+        if ($item === $keepRun) {
+            continue;
+        }
+        $runs[]=['id' => $item, 'mtime' => (int) @filemtime($path)];
+    }
+    usort($runs, static fn(array $a, array $b): int => $b['mtime'] <=> $a['mtime']);
+    $keep=face_sandbox_cfg_int('SANDBOX_KEEP_RUNS', 25, 2, 200);
+    foreach (array_slice($runs, $keep) as $run) {
+        face_sandbox_remove_dir($userDir . '/' . $run['id']);
+    }
+}
+
+/**
+ * @return array{python:string,venv:?string,jail:string,sandboxed:bool}
+ */
+function face_sandbox_python_info(): array
+{
+    $candidates=[];
+    $configured=trim(cfg('SANDBOX_PYTHON', ''));
+    if ($configured !== '') {
+        $candidates[]=$configured;
+    }
+    $candidates[]=__DIR__ . '/.sandbox-venv/bin/python';
+    $candidates[]='/usr/bin/python3';
+    $candidates[]='/usr/local/bin/python3';
+
+    $python='';
+    foreach ($candidates as $candidate) {
+        if (is_file($candidate) && is_executable($candidate)) {
+            $python=$candidate;
+            break;
+        }
+    }
+    if ($python === '') {
+        $python='python3';
+    }
+
+    $real=realpath($python);
+    if (!is_string($real)) {
+        $real=$python;
+    }
+    $venv=null;
+    $binDir=dirname($real);
+    $possibleVenv=dirname($binDir);
+    if (is_file($possibleVenv . '/pyvenv.cfg')) {
+        $venv=$possibleVenv;
+    }
+
+    $bwrap=null;
+    foreach (['/usr/bin/bwrap', '/bin/bwrap', '/usr/local/bin/bwrap'] as $candidate) {
+        if (is_executable($candidate)) {
+            $bwrap=$candidate;
+            break;
+        }
+    }
+
+    return [
+        'python' => $real,
+        'venv' => $venv,
+        'jail' => $venv !== null ? '/sandbox-venv/bin/python' : $real,
+        'sandboxed' => $bwrap !== null,
+        'bwrap' => $bwrap,
+    ];
+}
+
+function face_sandbox_run(string $username, string $code): array
+{
+    $code=trim($code);
+    if ($code === '') {
+        return ['error' => 'Write some Python code first.'];
+    }
+    if (strlen($code) > 65536) {
+        return ['error' => 'Code is too long (max 64 KB).'];
+    }
+
+    $info=face_sandbox_python_info();
+    if (!$info['sandboxed']) {
+        return ['error' => 'The Python sandbox is unavailable because bubblewrap (bwrap) is not installed.'];
+    }
+
+    $userDir=face_sandbox_user_dir($username);
+    $runId=bin2hex(random_bytes(8));
+    $runDir=$userDir . '/' . $runId;
+    if (!@mkdir($runDir, 0775, true)) {
+        return ['error' => 'Could not create a sandbox workspace.'];
+    }
+
+    $helper=__DIR__ . '/sandbox/face_sandbox.py';
+    if (is_file($helper)) {
+        @copy($helper, $runDir . '/face_sandbox.py');
+    }
+    if (@file_put_contents($runDir . '/main.py', $code) === false) {
+        face_sandbox_remove_dir($runDir);
+        return ['error' => 'Could not write the code to the sandbox.'];
+    }
+
+    $wall=face_sandbox_cfg_int('SANDBOX_TIMEOUT', 20, 5, 60);
+    $cpu=max(3, $wall - 2);
+    $memory=face_sandbox_cfg_int('SANDBOX_MEMORY_MB', 1024, 256, 4096) * 1024 * 1024;
+    $fileSize=face_sandbox_cfg_int('SANDBOX_MAX_FILE_MB', 20, 1, 100) * 1024 * 1024;
+
+    $command=[];
+    $prlimit=null;
+    foreach (['/usr/bin/prlimit', '/bin/prlimit'] as $candidate) {
+        if (is_executable($candidate)) {
+            $prlimit=$candidate;
+            break;
+        }
+    }
+    if ($prlimit !== null) {
+        $command[]=$prlimit;
+        $command[]='--cpu=' . $cpu;
+        $command[]='--as=' . $memory;
+        $command[]='--fsize=' . $fileSize;
+        $command[]='--';
+    }
+    $timeoutBin='/usr/bin/timeout';
+    if (!is_executable($timeoutBin)) {
+        $timeoutBin='/bin/timeout';
+    }
+    $command[]=$timeoutBin;
+    $command[]='--signal=KILL';
+    $command[]=(string) $wall;
+    $command[]=$info['bwrap'];
+    $command[]='--die-with-parent';
+    $command[]='--new-session';
+    $command[]='--unshare-all';
+    $command[]='--cap-drop';
+    $command[]='ALL';
+    $command[]='--clearenv';
+    $command[]='--hostname';
+    $command[]='face-sandbox';
+
+    foreach (['/usr', '/lib', '/lib64', '/bin', '/sbin', '/etc'] as $systemPath) {
+        if (file_exists($systemPath)) {
+            $command[]='--ro-bind';
+            $command[]=$systemPath;
+            $command[]=$systemPath;
+        }
+    }
+    if ($info['venv'] !== null) {
+        $command[]='--ro-bind';
+        $command[]=$info['venv'];
+        $command[]='/sandbox-venv';
+    }
+
+    $command[]='--proc';
+    $command[]='/proc';
+    $command[]='--dev';
+    $command[]='/dev';
+    $command[]='--tmpfs';
+    $command[]='/tmp';
+    $command[]='--bind';
+    $command[]=$runDir;
+    $command[]='/app';
+    $command[]='--chdir';
+    $command[]='/app';
+
+    $env=[
+        'PATH' => '/usr/local/bin:/usr/bin:/bin',
+        'HOME' => '/app',
+        'TMPDIR' => '/tmp',
+        'MPLBACKEND' => 'Agg',
+        'MPLCONFIGDIR' => '/tmp/mpl',
+        'PYTHONDONTWRITEBYTECODE' => '1',
+        'PYTHONUNBUFFERED' => '1',
+        'PYTHONPATH' => '/app',
+        'LANG' => 'C.UTF-8',
+        'SANDBOX' => '1',
+    ];
+    foreach ($env as $key => $value) {
+        $command[]='--setenv';
+        $command[]=$key;
+        $command[]=$value;
+    }
+    $command[]=$info['jail'];
+    $command[]='/app/main.py';
+
+    $descriptors=[
+        0 => ['pipe', 'r'],
+        1 => ['pipe', 'w'],
+        2 => ['pipe', 'w'],
+    ];
+    $process=@proc_open($command, $descriptors, $pipes, $runDir, [
+        'PATH' => '/usr/local/bin:/usr/bin:/bin',
+        'LANG' => 'C.UTF-8',
+    ]);
+    if (!is_resource($process)) {
+        face_sandbox_remove_dir($runDir);
+        return ['error' => 'Could not start the Python sandbox process.'];
+    }
+
+    fclose($pipes[0]);
+    stream_set_blocking($pipes[1], false);
+    stream_set_blocking($pipes[2], false);
+
+    $stdout='';
+    $stderr='';
+    $maxOutput=80000;
+    $truncated=false;
+    $started=microtime(true);
+    $deadline=$started + $wall + 8;
+    $exitCode=-1;
+    $timedOut=false;
+
+    while (true) {
+        $read=[$pipes[1], $pipes[2]];
+        $write=null;
+        $except=null;
+        $selected=@stream_select($read, $write, $except, 0, 200000);
+        if ($selected > 0) {
+            foreach ($read as $stream) {
+                $chunk=fread($stream, 8192);
+                if (!is_string($chunk) || $chunk === '') {
+                    continue;
+                }
+                if ($stream === $pipes[1]) {
+                    $room=$maxOutput - strlen($stdout);
+                    if ($room > 0) {
+                        $stdout .= substr($chunk, 0, $room);
+                    }
+                    if (strlen($chunk) > $room) {
+                        $truncated=true;
+                    }
+                } else {
+                    $room=$maxOutput - strlen($stderr);
+                    if ($room > 0) {
+                        $stderr .= substr($chunk, 0, $room);
+                    }
+                    if (strlen($chunk) > $room) {
+                        $truncated=true;
+                    }
+                }
+            }
+        }
+
+        $status=proc_get_status($process);
+        if (!$status['running']) {
+            $exitCode=(int) ($status['exitcode'] ?? -1);
+            break;
+        }
+        if (microtime(true) > $deadline) {
+            $timedOut=true;
+            @proc_terminate($process, 9);
+            break;
+        }
+    }
+
+    $rest=stream_get_contents($pipes[1]);
+    if (is_string($rest) && $rest !== '') {
+        $room=$maxOutput - strlen($stdout);
+        if ($room > 0) {
+            $stdout .= substr($rest, 0, $room);
+        }
+        if (strlen($rest) > $room) {
+            $truncated=true;
+        }
+    }
+    $rest=stream_get_contents($pipes[2]);
+    if (is_string($rest) && $rest !== '') {
+        $room=$maxOutput - strlen($stderr);
+        if ($room > 0) {
+            $stderr .= substr($rest, 0, $room);
+        }
+        if (strlen($rest) > $room) {
+            $truncated=true;
+        }
+    }
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    $closeCode=@proc_close($process);
+    if ($exitCode < 0 && $closeCode >= 0) {
+        $exitCode=$closeCode;
+    }
+    if (in_array($exitCode, [124, 137], true)) {
+        $timedOut=true;
+    }
+    $duration=(int) round((microtime(true) - $started) * 1000);
+
+    $files=[];
+    $mimeMap=[
+        'png' => 'image/png',
+        'jpg' => 'image/jpeg',
+        'jpeg' => 'image/jpeg',
+        'gif' => 'image/gif',
+        'webp' => 'image/webp',
+        'svg' => 'image/svg+xml',
+        'html' => 'text/html; charset=utf-8',
+        'htm' => 'text/html; charset=utf-8',
+        'mp4' => 'video/mp4',
+        'webm' => 'video/webm',
+        'txt' => 'text/plain; charset=utf-8',
+        'csv' => 'text/csv; charset=utf-8',
+        'json' => 'application/json; charset=utf-8',
+        'md' => 'text/markdown; charset=utf-8',
+    ];
+    $maxFiles=face_sandbox_cfg_int('SANDBOX_MAX_FILES', 40, 1, 100);
+    $maxTotal=face_sandbox_cfg_int('SANDBOX_MAX_OUTPUT_MB', 12, 1, 100) * 1024 * 1024;
+    $total=0;
+    $iterator=@new RecursiveIteratorIterator(new RecursiveDirectoryIterator($runDir, FilesystemIterator::SKIP_DOTS));
+    if ($iterator instanceof RecursiveIteratorIterator) {
+        foreach ($iterator as $file) {
+            if (count($files) >= $maxFiles || $total >= $maxTotal) {
+                break;
+            }
+            if (!$file instanceof SplFileInfo || !$file->isFile()) {
+                continue;
+            }
+            $path=$file->getPathname();
+            $relative=substr($path, strlen($runDir) + 1);
+            $relative=str_replace('\\', '/', $relative);
+            if ($relative === 'main.py' || $relative === 'face_sandbox.py' || str_contains($relative, '__pycache__') || str_starts_with($relative, '.')) {
+                continue;
+            }
+            $ext=strtolower(pathinfo($relative, PATHINFO_EXTENSION));
+            if (!isset($mimeMap[$ext])) {
+                continue;
+            }
+            $size=(int) $file->getSize();
+            if ($size <= 0 || $size > $fileSize) {
+                continue;
+            }
+            $total += $size;
+            $files[]=[
+                'name' => $relative,
+                'url' => 'api/sandbox.php?action=file&run=' . $runId . '&name=' . rawurlencode($relative),
+                'type' => $mimeMap[$ext],
+                'size' => $size,
+            ];
+        }
+    }
+    usort($files, static function (array $a, array $b): int {
+        $priority=['html' => 0, 'htm' => 0, 'svg' => 1, 'png' => 2, 'jpg' => 2, 'jpeg' => 2, 'gif' => 2, 'webp' => 2, 'mp4' => 3, 'webm' => 3];
+        $aExt=strtolower(pathinfo($a['name'], PATHINFO_EXTENSION));
+        $bExt=strtolower(pathinfo($b['name'], PATHINFO_EXTENSION));
+        return ($priority[$aExt] ?? 9) <=> ($priority[$bExt] ?? 9) ?: strcmp($a['name'], $b['name']);
+    });
+
+    @file_put_contents($runDir . '/.sandbox.json', json_encode([
+        'runId' => $runId,
+        'created' => time(),
+        'exitCode' => $exitCode,
+        'timedOut' => $timedOut,
+        'files' => $files,
+    ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+    face_sandbox_cleanup($userDir, $runId);
+
+    return [
+        'ok' => true,
+        'runId' => $runId,
+        'stdout' => $stdout,
+        'stderr' => $stderr,
+        'exitCode' => $exitCode,
+        'timedOut' => $timedOut,
+        'truncated' => $truncated,
+        'durationMs' => $duration,
+        'files' => $files,
+        'sandboxed' => true,
+    ];
+}
+
+function face_sandbox_file(string $username, string $runId, string $name): void
+{
+    if (!preg_match('/^[a-f0-9]{16}$/', $runId)) {
+        face_json_out(['error' => 'Invalid sandbox run.'], 400);
+    }
+    $name=str_replace('\\', '/', $name);
+    $name=ltrim($name, '/');
+    $parts=explode('/', $name);
+    foreach ($parts as $part) {
+        if ($part === '' || $part === '.' || $part === '..' || str_starts_with($part, '.')) {
+            face_json_out(['error' => 'Invalid sandbox file.'], 400);
+        }
+    }
+    $base=face_sandbox_user_dir($username) . '/' . $runId;
+    $real=realpath($base . '/' . $name);
+    $baseReal=realpath($base);
+    if ($real === false || $baseReal === false || !str_starts_with($real, $baseReal . DIRECTORY_SEPARATOR) || !is_file($real)) {
+        face_json_out(['error' => 'Sandbox file not found.'], 404);
+    }
+
+    $ext=strtolower(pathinfo($real, PATHINFO_EXTENSION));
+    $mimeMap=[
+        'png' => 'image/png',
+        'jpg' => 'image/jpeg',
+        'jpeg' => 'image/jpeg',
+        'gif' => 'image/gif',
+        'webp' => 'image/webp',
+        'svg' => 'image/svg+xml',
+        'html' => 'text/html; charset=utf-8',
+        'htm' => 'text/html; charset=utf-8',
+        'mp4' => 'video/mp4',
+        'webm' => 'video/webm',
+        'txt' => 'text/plain; charset=utf-8',
+        'csv' => 'text/csv; charset=utf-8',
+        'json' => 'application/json; charset=utf-8',
+        'md' => 'text/markdown; charset=utf-8',
+    ];
+    $mime=$mimeMap[$ext] ?? 'application/octet-stream';
+    header('Content-Type: ' . $mime);
+    header('Content-Length: ' . (string) filesize($real));
+    header('Cache-Control: no-store');
+    header('X-Content-Type-Options: nosniff');
+    if (in_array($ext, ['html', 'htm', 'svg'], true)) {
+        header('Content-Security-Policy: sandbox allow-scripts allow-forms allow-modals allow-pointer-lock allow-popups');
+    }
+    @readfile($real);
+    exit;
+}

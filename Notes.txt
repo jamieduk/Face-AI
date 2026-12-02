@@ -8,6 +8,19 @@ Voice: Piper executable not found at /home/jay/Documents/Apps/ai-voice-chat/pipe
 
 the actual location for this is /var/www/html/apps/nexus-ai/piper-venv/ live location https://jnetai.com/apps/nexus-ai/piper-venv/
 
+
+# Put on a live web server...
+
+cd /home/jay/Documents/Scripts/AI/Opencode/Projects/WEB-APPS/face
+sudo cp index.php lib.php env.example /var/www/html/apps/face/
+sudo cp assets/face.js assets/style.css /var/www/html/apps/face/assets/
+sudo cp api/sandbox.php /var/www/html/apps/face/api/
+sudo mkdir -p /var/www/html/apps/face/sandbox
+sudo cp sandbox/face_sandbox.py sandbox/index.php /var/www/html/apps/face/sandbox/
+sudo chown -R root:www-data /var/www/html/apps/face/sandbox
+sudo chmod -R 775 /var/www/html/apps/face/sandbox
+
+
 Built and running at http://127.0.0.1:8090 (server left running; restart with ./start.sh).
 What's there:
 - index.php + assets/style.css + assets/face.js — animated SVG face with audio-driven lip-sync (Web Audio analyser), blinking, gaze tracking, idle head motion, teeth/tongue, glow.

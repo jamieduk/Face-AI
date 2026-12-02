@@ -1448,3 +1448,141 @@ a.list-text:hover {
     background: rgba(58, 214, 192, 0.1);
     border: 1px solid rgba(58, 214, 192, 0.3);
 }
+
+/* ---------- python sandbox ---------- */
+
+.python-panel {
+    width: min(760px, 100vw);
+}
+
+.py-examples {
+    gap: 6px;
+}
+
+.py-code {
+    width: 100%;
+    min-height: 260px;
+    resize: vertical;
+    padding: 12px 14px;
+    border-radius: 12px;
+    border: 1px solid var(--stroke);
+    background: #070d17;
+    color: #dce7fb;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12.5px;
+    line-height: 1.55;
+    tab-size: 4;
+    white-space: pre;
+    overflow: auto;
+    outline: none;
+}
+
+.py-code:focus {
+    border-color: rgba(58, 214, 192, 0.5);
+    box-shadow: 0 0 0 2px rgba(58, 214, 192, 0.1);
+}
+
+.py-output {
+    margin: 0;
+    min-height: 70px;
+    max-height: 280px;
+    overflow: auto;
+    padding: 12px 14px;
+    border-radius: 12px;
+    border: 1px solid var(--stroke);
+    background: rgba(0, 0, 0, 0.35);
+    color: #cfe0ff;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.py-output.error {
+    color: #ff9da8;
+}
+
+.py-preview {
+    min-height: 220px;
+    max-height: 620px;
+    overflow: auto;
+    padding: 10px;
+    border-radius: 14px;
+    border: 1px solid var(--stroke);
+    background: #070d17;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.py-preview iframe {
+    width: 100%;
+    min-height: 440px;
+    border: 0;
+    border-radius: 10px;
+    background: #ffffff;
+}
+
+.py-preview img,
+.py-preview video {
+    max-width: 100%;
+    max-height: 560px;
+    border-radius: 10px;
+    background: #ffffff;
+}
+
+.py-preview .fine-print {
+    padding: 24px;
+    text-align: center;
+}
+
+.py-file-link {
+    color: #8fe9db;
+    font-size: 12.5px;
+    text-decoration: none;
+}
+
+.py-file-link:hover {
+    text-decoration: underline;
+}
+
+@media (max-width: 560px) {
+    .top-actions {
+        gap: 6px;
+    }
+    .top-actions .status {
+        display: none;
+    }
+    .top-actions .icon-btn {
+        width: 42px;
+        height: 42px;
+        border-radius: 12px;
+    }
+    .top-actions .icon-btn.small {
+        width: 36px;
+        height: 36px;
+    }
+    .mode-btn {
+        padding: 7px 6px;
+        font-size: 9.5px;
+    }
+    .python-panel {
+        width: 100vw;
+    }
+    .py-code {
+        min-height: 220px;
+    }
+}
+
+@media (max-width: 420px) {
+    .brand span:last-child {
+        display: none;
+    }
+    .top-actions {
+        gap: 4px;
+    }
+    .mode-btn {
+        padding: 7px 5px;
+    }
+}

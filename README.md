@@ -59,6 +59,8 @@ Open the printed URL, click **Tap to begin**, and the face speaks the welcome me
 - `api/stt.php` – forwards microphone audio to local whisper-server.
 - `api/chat.php` – optional OpenCode reply text (`x-opencode-session` header).
 - `api/voices.php` – lists the Piper voices in `PIPER_VOICES_DIR`.
+- `api/sandbox.php` – runs Python in a bubblewrap sandbox and serves its output files.
+- `sandbox/face_sandbox.py` – dependency-free chart/HTML helpers available to sandbox code.
 - `personality.txt` – if present, its contents are added as context for OpenCode.
 - `.env` – Piper, Whisper and OpenCode paths/keys.
 
@@ -67,6 +69,28 @@ Open the printed URL, click **Tap to begin**, and the face speaks the welcome me
 - **Chat** – the typed text is spoken, or answered by OpenCode when enabled.
 - **Agent** – OpenCode with the assistant tools (notes, tasks, wishlist, memory).
 - **Test** – the face says exactly what you type, bypassing prompts and commands.
+
+The top bar and quick bar also have a **New convo** button that starts a blank conversation.
+
+## Python sandbox
+
+Open the code icon in the top bar (or the **Python** quick action). You can:
+
+- describe what you want and let OpenCode draft the Python;
+- edit and run it with **Run code** (Ctrl/Cmd+Enter);
+- preview generated SVG/PNG/GIF charts, HTML animations and small games in the panel.
+
+Runs happen server-side through `api/sandbox.php` using **bubblewrap** (`bwrap`):
+no network, read-only system mounts, a temporary workspace, a CPU/memory/time
+limit, and only artefact files are served back. Install `bwrap` if it is missing:
+
+```bash
+sudo apt install bubblewrap
+```
+
+The sandbox works with plain `/usr/bin/python3`. Charts use the bundled
+`sandbox/face_sandbox.py` helper, so matplotlib is optional. To allow extra
+packages, create a venv and point `SANDBOX_PYTHON` at it in `.env`/`env.php`.
 
 ## Settings (gear icon)
 
@@ -78,5 +102,6 @@ Open the printed URL, click **Tap to begin**, and the face speaks the welcome me
 
 If Piper or Whisper is unreachable, the page shows the error and speech falls back to
 the browser's built-in text-to-speech so the face still animates.
+
 
 

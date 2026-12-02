@@ -3,11 +3,11 @@ declare(strict_types=1);
 
 require __DIR__ . '/lib.php';
 
-$username = face_current_username();
-$profile = face_user_profile($username);
+$username=face_current_username();
+$profile=face_user_profile($username);
 
-$boot = [
-    'welcome' => cfg('WELCOME_TEXT', 'Welcome. I am your face. Type something below and I will speak it for you.'),
+$boot=[
+    'welcome' => cfg('WELCOME_TEXT', 'Welcome. I am Alba. Type something below and I will speak it for you.'),
     'defaultVoice' => basename(face_default_voice()),
     'whisperEndpoint' => face_whisper_endpoint(),
     'opencodeModel' => cfg('OPENCODE_MODEL', ''),
@@ -27,7 +27,7 @@ $boot = [
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <title>Face AI</title>
     <meta name="theme-color" content="#0b1220">
-    <link rel="stylesheet" href="assets/style.css?v=4">
+    <link rel="stylesheet" href="assets/style.css?v=5">
 </head>
 <body>
 <div class="ambient" aria-hidden="true">
@@ -49,6 +49,16 @@ $boot = [
                 <button id="modeTest" class="mode-btn" type="button" title="Test mode — the face says exactly what you type">Test</button>
             </div>
             <span id="statusPill" class="status idle">Idle</span>
+            <button id="newConvoBtn" class="icon-btn small" type="button" title="Start a new conversation" aria-label="Start a new conversation">
+                <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                    <path fill="currentColor" d="M12 3a9 9 0 0 0-7.4 13.9L3 21l4.2-1.5A9 9 0 1 0 12 3Zm0 2a7 7 0 1 1-3.7 12.9l-.5-.3-2 .7.7-1.9-.3-.5A7 7 0 0 1 12 5Zm-1 3h2v3h3v2h-3v3h-2v-3H8v-2h3V8Z"/>
+                </svg>
+            </button>
+            <button id="pythonBtn" class="icon-btn" type="button" title="Python sandbox" aria-label="Open Python sandbox">
+                <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
+                    <path fill="currentColor" d="M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Zm2.3 4.3L4.6 11l1.7 1.7 1.4-1.4L7.4 11l1.3-1.3-1.4-1.4ZM9 14.5h6V13H9v1.5Z"/>
+                </svg>
+            </button>
             <button id="toolsBtn" class="icon-btn small" type="button" title="Assistant tools" aria-label="Open assistant tools">
                 <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
                     <path fill="currentColor" d="M4 4h7v7H4V4Zm9 0h7v7h-7V4ZM4 13h7v7H4v-7Zm9 0h7v7h-7v-7Z"/>
@@ -205,6 +215,8 @@ $boot = [
         </form>
 
         <div id="quickBar" class="quick-bar" aria-label="Quick assistant actions">
+            <button class="chip" type="button" data-quick="new" title="Start a new blank conversation">New convo</button>
+            <button class="chip" type="button" data-quick="python" title="Open the Python sandbox">Python</button>
             <button class="chip" type="button" data-quick="ebay" title="Build a one-click eBay search">eBay search</button>
             <button class="chip agent-only" type="button" data-quick="note" title="Save a note">Save note</button>
             <button class="chip agent-only" type="button" data-quick="task" title="Add a task">Add task</button>
@@ -502,6 +514,57 @@ $boot = [
     </div>
 </aside>
 
+<div id="pythonBackdrop" class="settings-backdrop" hidden></div>
+<aside id="pythonPanel" class="settings python-panel" aria-hidden="true" aria-label="Python sandbox">
+    <div class="settings-head">
+        <h2>Python sandbox</h2>
+        <button id="closePython" class="icon-btn small" type="button" aria-label="Close Python sandbox">
+            <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12 19 6.4 17.6 5 12 10.6 6.4 5Z"/></svg>
+        </button>
+    </div>
+
+    <div class="settings-body">
+        <fieldset>
+            <legend>Describe what you want</legend>
+            <div class="inline-form">
+                <input id="pyPrompt" type="text" maxlength="500" placeholder="e.g. a bouncing ball animation" autocomplete="off">
+                <button id="pyGenerate" class="ghost-btn" type="button">Generate code</button>
+            </div>
+            <small class="fine-print">Ask OpenCode to draft Python, then edit and run it below.</small>
+            <div class="button-row py-examples">
+                <button class="ghost-btn" type="button" data-example="greeting">Hello</button>
+                <button class="ghost-btn" type="button" data-example="chart">Bar chart</button>
+                <button class="ghost-btn" type="button" data-example="line">Line chart</button>
+                <button class="ghost-btn" type="button" data-example="animation">Animation</button>
+                <button class="ghost-btn" type="button" data-example="game">Mini game</button>
+            </div>
+        </fieldset>
+
+        <fieldset>
+            <legend>Python code</legend>
+            <textarea id="pyCode" class="py-code" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
+            <div class="button-row">
+                <button id="pyRun" class="ghost-btn" type="button">Run code</button>
+                <button id="pyClear" class="ghost-btn" type="button">Clear output</button>
+            </div>
+            <small id="pyStatus" class="fine-print">Runs in a private bubblewrap sandbox with no network access.</small>
+        </fieldset>
+
+        <fieldset>
+            <legend>Output</legend>
+            <pre id="pyOutput" class="py-output"></pre>
+            <div id="pyFiles" class="list"></div>
+        </fieldset>
+
+        <fieldset>
+            <legend>Preview</legend>
+            <div id="pyPreview" class="py-preview">
+                <span class="fine-print">Run some code that writes an HTML, SVG, PNG or GIF file to preview it here.</span>
+            </div>
+        </fieldset>
+    </div>
+</aside>
+
 <div id="leaveModal" class="modal-backdrop" hidden>
     <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="leaveTitle">
         <h2 id="leaveTitle">Leave Face AI?</h2>
@@ -515,8 +578,8 @@ $boot = [
 </div>
 
 <script>
-window.FACE_BOOT = <?= json_encode($boot, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?>;
+window.FACE_BOOT=<?= json_encode($boot, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?>;
 </script>
-<script src="assets/face.js?v=4"></script>
+<script src="assets/face.js?v=5"></script>
 </body>
 </html>
